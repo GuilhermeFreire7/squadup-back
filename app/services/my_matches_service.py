@@ -41,7 +41,7 @@ def _pending_requests_by_match(session: Session, match_ids: list[str]) -> dict[s
 
 def list_my_matches(session: Session, user: User, today: date | None = None) -> list[MyMatchRead]:
     """Partidas que o usuário organiza ou das quais participa (confirmado ou aguardando
-    aprovação). Participações canceladas ficam de fora."""
+    aprovação). Participações canceladas e solicitações recusadas ficam de fora."""
     today = today or local_today()
 
     my_participations = {
@@ -49,7 +49,9 @@ def list_my_matches(session: Session, user: User, today: date | None = None) -> 
         for participant in session.exec(
             select(Participant).where(
                 Participant.user_id == user.id,
-                Participant.status != ParticipationStatus.CANCELLED,
+                col(Participant.status).not_in(
+                    [ParticipationStatus.CANCELLED, ParticipationStatus.REJECTED]
+                ),
             )
         ).all()
     }

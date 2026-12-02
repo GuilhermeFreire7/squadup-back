@@ -111,10 +111,13 @@ configurável — só as variáveis de ambiente mudam entre provedores, sem alte
 
 ## Participação em partida
 
-- `POST /matches/{id}/join` — usuário autenticado solicita participação; cria `Participant` como `confirmed` (partidas sem `requires_approval`) ou `pending` (aguardando aprovação do organizador); `400 MATCH_NOT_JOINABLE` se a partida estiver `closed`/`cancelled`, `400 MATCH_FULL` se não houver vagas e a partida não exigir aprovação, `400 ALREADY_PARTICIPATING` se já houver participação ativa.
+- `POST /matches/{id}/join` — usuário autenticado solicita participação; cria `Participant` como `confirmed` (partidas sem `requires_approval`) ou `pending` (aguardando aprovação do organizador); `400 MATCH_NOT_JOINABLE` se a partida estiver `closed`/`cancelled`, `400 MATCH_FULL` se não houver vagas e a partida não exigir aprovação, `400 ALREADY_PARTICIPATING` se já houver participação ativa, `400 REQUEST_REJECTED` se o organizador já tiver recusado uma solicitação deste usuário para a partida.
 - `POST /matches/{id}/leave` — cancela a participação do usuário autenticado; `400 MATCH_NOT_LEAVABLE` se a partida estiver `closed`/`cancelled` (depois do encerramento, sair permitiria escapar da avaliação), `400 ORGANIZER_CANNOT_LEAVE` se quem chama for o organizador, `400 NOT_PARTICIPATING` se não houver participação ativa.
 - `POST /matches/{id}/participants/{userId}/approve` — organizador confirma uma solicitação `pending`; `403 NOT_MATCH_ORGANIZER` se o autenticado não for o organizador, `404 PENDING_PARTICIPANT_NOT_FOUND` se não houver solicitação pendente para o usuário, `400 MATCH_FULL` se as vagas já tiverem sido preenchidas.
+- `POST /matches/{id}/participants/{userId}/reject` — organizador recusa uma solicitação `pending` (`status → rejected`) e o solicitante recebe um push. O usuário recusado não pode pedir de novo na mesma partida e a partida deixa de aparecer em `GET /users/me/matches` para ele. Mesmos erros de `approve`, exceto `MATCH_FULL`.
 - `POST /matches/{id}/close` — organizador encerra a partida manualmente (`status → closed`), pré-requisito para o fluxo de avaliação pós-partida; `403 NOT_MATCH_ORGANIZER` se o autenticado não for o organizador, `400 MATCH_ALREADY_RESOLVED` se a partida já estiver `closed`/`cancelled`.
+
+**Trava de vaga:** `join` e `approve` leem a partida com `SELECT ... FOR UPDATE` (`match_for_update_statement` em `match_service.py`) antes de contar os confirmados. No PostgreSQL, duas requisições simultâneas pela última vaga são serializadas: a segunda espera a primeira confirmar e já conta a vaga ocupada, então a partida nunca passa de `max_participants`. O SQLite dos testes ignora o `FOR UPDATE`; o teste `test_match_locking.py` confere o SQL gerado para o PostgreSQL.
 
 O `status` da partida (`open`/`full`) é recalculado automaticamente a cada join/leave/approve a partir da contagem real de `Participant.status == confirmed` — nunca definido manualmente. `closed` é a única transição manual, disparada exclusivamente pelo organizador via `POST /matches/{id}/close`.
 
@@ -146,9 +149,11 @@ Para chegar a `match.status == closed` sem manipular o banco diretamente, use `P
 
 - `POST /reports` — usuário autenticado denuncia outro usuário (`reported_user_id`, `reason`, `description`, `match_id` opcional). `400 CANNOT_REPORT_SELF` se tentar denunciar a si mesmo; `404 USER_NOT_FOUND`/`404 MATCH_NOT_FOUND` se o usuário denunciado ou a partida referenciada não existirem. Na resposta (`ReportRead`), o `match_id` de entrada vira `match: MatchRef | null` (`id, title, sport, date`), `null` quando a denúncia não referencia nenhuma partida.
 - `GET /reports` — lista todas as denúncias, mais recentes primeiro. Requer `role == admin`; `403 ADMIN_ONLY` caso contrário.
-- `PATCH /reports/{id}` — aplica uma ação de moderação (`action`: `archive`, `warn` ou `ban`), atualizando `status` da denúncia (`archived`, `warned`, `banned`). Requer `role == admin`; `400 REPORT_ALREADY_RESOLVED` se a denúncia não estiver mais `pending`; `404 REPORT_NOT_FOUND` se não existir.
+- `PATCH /reports/{id}` — aplica uma ação de moderação (`action`: `archive`, `warn` ou `ban`), atualizando `status` da denúncia (`archived`, `warned`, `banned`). Requer `role == admin`; `400 REPORT_ALREADY_RESOLVED` se a denúncia não estiver mais `pending`; `404 REPORT_NOT_FOUND` se não existir; `400 CANNOT_BAN_ADMIN` se a ação for `ban` e o denunciado for administrador.
 
-RBAC mínimo via campo `role` (`user`/`admin`) em `User`, checado pela dependency `app.core.dependencies.get_current_admin` (reutiliza `get_current_user` e adiciona a verificação de papel). Nenhuma ação de moderação tem efeito colateral sobre a conta do usuário denunciado (ex.: `ban` não bloqueia login) — escopo desta fase é replicar as 3 ações já previstas no protótipo do front, não um sistema de enforcement real.
+RBAC mínimo via campo `role` (`user`/`admin`) em `User`, checado pela dependency `app.core.dependencies.get_current_admin` (reutiliza `get_current_user` e adiciona a verificação de papel).
+
+**Banimento:** a ação `ban` marca `User.is_banned = true` e revoga todos os refresh tokens e push tokens do usuário. A partir daí a conta recebe `403 ACCOUNT_BANNED` em `POST /auth/login` (só depois de a senha conferir, para não revelar o banimento a quem não a sabe), em `POST /auth/refresh` e em qualquer rota autenticada: `get_current_user` checa o campo a cada requisição, então o token de acesso ainda não expirado também deixa de valer. Em rotas públicas com autenticação opcional, a conta banida é tratada como anônima, e o WebSocket do chat fecha com `4401`. `warn` e `archive` não restringem a conta.
 
 ## Notificações push
 

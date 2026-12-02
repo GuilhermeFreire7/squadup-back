@@ -4,6 +4,7 @@ from fastapi import HTTPException, status
 from sqlmodel import Session, col, select
 
 from app.core.config import get_settings
+from app.core.dependencies import account_banned_error
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -79,6 +80,9 @@ def authenticate_user(session: Session, payload: LoginRequest) -> TokenResponse:
     user = session.exec(select(User).where(User.email == payload.email)).first()
     if user is None or not verify_password(payload.password, user.hashed_password):
         raise invalid_credentials
+    # Só depois de conferir a senha: quem não sabe a senha não descobre que a conta foi banida.
+    if user.is_banned:
+        raise account_banned_error()
 
     return _issue_token_pair(session, user)
 
@@ -97,6 +101,8 @@ def refresh_tokens(session: Session, refresh_token: str) -> TokenResponse:
     user = session.get(User, stored.user_id)
     if user is None:
         raise INVALID_REFRESH_TOKEN
+    if user.is_banned:
+        raise account_banned_error()
 
     stored.revoked = True
     session.add(stored)

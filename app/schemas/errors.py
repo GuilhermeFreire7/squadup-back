@@ -34,8 +34,15 @@ def error_responses(*errors: tuple[int, str, str]) -> dict[int | str, dict[str, 
     }
 
 
+ACCOUNT_BANNED_ERROR: tuple[int, str, str] = (
+    403,
+    "ACCOUNT_BANNED",
+    "Esta conta foi suspensa pela moderação do SquadUp.",
+)
+
 AUTH_ERRORS: list[tuple[int, str, str]] = [
     (401, "INVALID_CREDENTIALS", "Não foi possível validar as credenciais."),
+    ACCOUNT_BANNED_ERROR,
 ]
 
 ADMIN_ERRORS: list[tuple[int, str, str]] = [

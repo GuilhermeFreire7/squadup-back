@@ -19,7 +19,7 @@ from app.schemas.auth import (
     RegisterRequest,
     TokenResponse,
 )
-from app.schemas.errors import AUTH_ERRORS, error_responses
+from app.schemas.errors import ACCOUNT_BANNED_ERROR, AUTH_ERRORS, error_responses
 from app.schemas.user import UserRead
 from app.services.auth_service import (
     authenticate_user,
@@ -61,6 +61,7 @@ def register(payload: RegisterRequest, session: Session = Depends(get_session)) 
     dependencies=[Depends(limit_login_by_ip)],
     responses=error_responses(
         (401, "INVALID_CREDENTIALS", "E-mail ou senha inválidos."),
+        ACCOUNT_BANNED_ERROR,
         RATE_LIMIT_ERROR,
     ),
 )
@@ -100,6 +101,7 @@ def read_me(current_user: User = Depends(get_current_user)) -> User:
     "(rotação: o refresh token usado é invalidado).",
     responses=error_responses(
         (401, "INVALID_REFRESH_TOKEN", "Refresh token inválido, expirado ou já utilizado."),
+        ACCOUNT_BANNED_ERROR,
     ),
 )
 def refresh(payload: RefreshRequest, session: Session = Depends(get_session)) -> TokenResponse:

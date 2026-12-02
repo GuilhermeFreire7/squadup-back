@@ -246,6 +246,27 @@ Fase 15 (T2–T6) está **concluída e mergeada em `dev`** (PR #54) — ver `pro
 `roadmap.md` §20. Restam só T7/T8 (ações residuais, seção acima) e a promoção de `main` (ver
 Checkpointer), nenhuma bloqueante.
 
+## Banimento, recusa e trava de vaga (2026-12-02) 🟢 código pronto, não commitado
+
+Branch `feat/banimento-recusa-trava-vaga` (a partir de `dev`). Fecha lacunas apontadas na banca
+simulada do TCC (OE5 "parcial") e o achado P4 da revisão geral (corrida em `join`/`approve`).
+
+- **Banimento efetivo:** `User.is_banned`; `ban` revoga refresh e push tokens; `403 ACCOUNT_BANNED`
+  em login (após conferir a senha), refresh, `get_current_user` e WebSocket; rotas opcionais
+  tratam como anônimo; `400 CANNOT_BAN_ADMIN`.
+- **Recusa:** `POST /matches/{id}/participants/{user_id}/reject`, status `REJECTED`, push
+  `participation_rejected`, `400 REQUEST_REJECTED` em novo `join`, fora de `/users/me/matches`.
+- **Trava de vaga:** `match_for_update_statement` (`SELECT ... FOR UPDATE`) em `join` e `approve`.
+- Migração `9c1e4b7a2d10` (`is_banned` + `ALTER TYPE participationstatus ADD VALUE 'REJECTED'`
+  só no PostgreSQL). Upgrade/downgrade/upgrade e `alembic check` verificados em SQLite;
+  **o ramo PostgreSQL não foi executado localmente** (sem Docker) — conferir no deploy.
+- 22 testes novos (`test_moderation_ban.py`, `test_participant_rejection.py`,
+  `test_match_locking.py`); fixture `db_client` compartilhado no `conftest.py`. Suíte: 238
+  passando, cobertura 98,78%; ruff, black e mypy limpos.
+- **Pendente:** commit/PR; deploy no Render (a migração roda no deploy); app correspondente em
+  `squadup-front` (também não commitado); a concorrência real só é exercitada contra PostgreSQL.
+- **Fora do escopo:** as participações e partidas da conta banida continuam visíveis.
+
 ## Plano de entrega final (app + backend + TCC)
 
 > Traçado em 2026-07-08 a partir da leitura de `../squadup-front/TCC.tex` (monografia do TCC do autor) e do estado real dos dois repositórios: **`../squadup-front/.status/plano-de-entrega.md`**. Cobre deploy real do backend (Railway), a integração do front, build/demo do app para a defesa, estrutura de assets do TCC e os gaps de conteúdo da monografia. Consultar antes de decidir a próxima prioridade de infraestrutura.

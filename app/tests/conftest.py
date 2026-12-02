@@ -45,3 +45,28 @@ def client() -> Generator[TestClient, None, None]:
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def db_client() -> Generator[tuple[TestClient, Session], None, None]:
+    """Cliente HTTP e a mesma sessão usada pelas rotas, para preparar e conferir dados no banco.
+
+    Módulos mais antigos (test_matches, test_reports...) definem um fixture idêntico com o mesmo
+    nome, que tem precedência sobre este dentro deles.
+    """
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    SQLModel.metadata.create_all(engine)
+    session = Session(engine)
+
+    def get_session_override() -> Generator[Session, None, None]:
+        yield session
+
+    app.dependency_overrides[get_session] = get_session_override
+    with TestClient(app) as test_client:
+        yield test_client, session
+    app.dependency_overrides.clear()
+    session.close()

@@ -30,6 +30,8 @@ class User(SQLModel, table=True):
     favorite_sports: list[Sport] = Field(default_factory=list, sa_column=Column(JSON))
     level: ExperienceLevel = Field(default=ExperienceLevel.BEGINNER)
     is_verified: bool = Field(default=False)
+    # Conta banida pela moderação: perde o acesso (login, renovação de sessão e rotas autenticadas).
+    is_banned: bool = Field(default=False)
     role: UserRole = Field(default=UserRole.USER)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 

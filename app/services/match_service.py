@@ -2,6 +2,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 
 from fastapi import BackgroundTasks, HTTPException, status
 from sqlmodel import Session, func, select
+from sqlmodel.sql.expression import SelectOfScalar
 
 from app.models.enums import ExperienceLevel, MatchStatus, MessageType, ParticipationStatus, Sport
 from app.models.match import Match
@@ -237,6 +238,34 @@ def _get_match_or_404(session: Session, match_id: str) -> Match:
     return match
 
 
+def match_for_update_statement(match_id: str) -> SelectOfScalar[Match]:
+    """SELECT da partida com bloqueio de linha (`FOR UPDATE`).
+
+    Usado antes de contar as vagas em `join_match` e `approve_participant`. Sem o bloqueio, duas
+    requisições simultâneas pela última vaga contam o mesmo total, ambas passam na checagem e a
+    partida fica com mais participantes que o máximo. Com ele, no PostgreSQL, a segunda
+    requisição espera a primeira confirmar a transação e só então conta, já vendo a vaga ocupada.
+    O SQLite (testes) ignora o `FOR UPDATE`, mas também não executa transações de escrita em
+    paralelo. `populate_existing` relê a linha mesmo que a sessão já a tenha carregado.
+    """
+    return (
+        select(Match)
+        .where(Match.id == match_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+def _lock_match_or_404(session: Session, match_id: str) -> Match:
+    match = session.exec(match_for_update_statement(match_id)).first()
+    if match is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "MATCH_NOT_FOUND", "message": "Partida não encontrada."},
+        )
+    return match
+
+
 def _sync_match_status(session: Session, match: Match) -> None:
     if match.status not in (MatchStatus.OPEN, MatchStatus.FULL):
         return
@@ -256,7 +285,7 @@ def join_match(
     user: User,
     background_tasks: BackgroundTasks | None = None,
 ) -> MatchRead:
-    match = _get_match_or_404(session, match_id)
+    match = _lock_match_or_404(session, match_id)
 
     if match.status in (MatchStatus.CLOSED, MatchStatus.CANCELLED):
         raise HTTPException(
@@ -268,6 +297,14 @@ def join_match(
         )
 
     existing = session.get(Participant, (match_id, user.id))
+    if existing is not None and existing.status == ParticipationStatus.REJECTED:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "REQUEST_REJECTED",
+                "message": "O organizador recusou sua solicitação para esta partida.",
+            },
+        )
     if existing is not None and existing.status != ParticipationStatus.CANCELLED:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -348,7 +385,10 @@ def leave_match(session: Session, match_id: str, user: User) -> MatchRead:
         )
 
     participant = session.get(Participant, (match_id, user.id))
-    if participant is None or participant.status == ParticipationStatus.CANCELLED:
+    if participant is None or participant.status in (
+        ParticipationStatus.CANCELLED,
+        ParticipationStatus.REJECTED,
+    ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
@@ -414,25 +454,23 @@ def close_match(
     return build_match_read(session, match)
 
 
-def approve_participant(
-    session: Session,
-    match_id: str,
-    user_id: str,
-    organizer: User,
-    background_tasks: BackgroundTasks | None = None,
-) -> MatchRead:
-    match = _get_match_or_404(session, match_id)
+def _get_pending_request(
+    session: Session, match: Match, user_id: str, organizer: User, action: str
+) -> Participant:
+    """Solicitação pendente de `user_id`, validando que quem age é o organizador da partida.
 
+    `action` compõe a mensagem de erro ("aprovar" ou "recusar").
+    """
     if match.organizer_id != organizer.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
                 "code": "NOT_MATCH_ORGANIZER",
-                "message": "Apenas o organizador pode aprovar participantes.",
+                "message": f"Apenas o organizador pode {action} participantes.",
             },
         )
 
-    participant = session.get(Participant, (match_id, user_id))
+    participant = session.get(Participant, (match.id, user_id))
     if participant is None or participant.status != ParticipationStatus.PENDING:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -441,6 +479,18 @@ def approve_participant(
                 "message": "Não há solicitação pendente para este usuário.",
             },
         )
+    return participant
+
+
+def approve_participant(
+    session: Session,
+    match_id: str,
+    user_id: str,
+    organizer: User,
+    background_tasks: BackgroundTasks | None = None,
+) -> MatchRead:
+    match = _lock_match_or_404(session, match_id)
+    participant = _get_pending_request(session, match, user_id, organizer, "aprovar")
 
     confirmed_count = get_confirmed_count(session, match.id)
     if confirmed_count >= match.max_participants:
@@ -463,6 +513,35 @@ def approve_participant(
             "Participação aprovada",
             f'Sua participação em "{match.title}" foi aprovada!',
             {"type": "participation_approved", "matchId": match.id},
+        )
+
+    return build_match_read(session, match)
+
+
+def reject_participant(
+    session: Session,
+    match_id: str,
+    user_id: str,
+    organizer: User,
+    background_tasks: BackgroundTasks | None = None,
+) -> MatchRead:
+    """Recusa uma solicitação pendente. O status `rejected` impede que o mesmo usuário peça
+    para entrar de novo na mesma partida (ver `join_match`)."""
+    match = _get_match_or_404(session, match_id)
+    participant = _get_pending_request(session, match, user_id, organizer, "recusar")
+
+    participant.status = ParticipationStatus.REJECTED
+    session.add(participant)
+    session.commit()
+
+    if background_tasks is not None:
+        tokens = get_push_tokens_for_users(session, [user_id])
+        background_tasks.add_task(
+            send_push,
+            tokens,
+            "Solicitação recusada",
+            f'Sua solicitação para "{match.title}" não foi aceita pelo organizador.',
+            {"type": "participation_rejected", "matchId": match.id},
         )
 
     return build_match_read(session, match)
