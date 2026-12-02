@@ -105,7 +105,7 @@ async def match_chat_ws(
     """
     payload = decode_access_token(token)
     user = session.get(User, payload["sub"]) if payload else None
-    if user is None:
+    if user is None or user.is_banned:
         await websocket.close(code=WS_UNAUTHORIZED)
         return
 

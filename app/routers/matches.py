@@ -18,6 +18,7 @@ from app.services.match_service import (
     join_match,
     leave_match,
     list_matches,
+    reject_participant,
 )
 
 router = APIRouter(prefix="/matches", tags=["matches"])
@@ -109,6 +110,7 @@ def read_match_detail(
         (404, "MATCH_NOT_FOUND", "Partida não encontrada."),
         (400, "MATCH_NOT_JOINABLE", "Esta partida não está mais aceitando participantes."),
         (400, "ALREADY_PARTICIPATING", "Você já participa desta partida."),
+        (400, "REQUEST_REJECTED", "O organizador recusou sua solicitação para esta partida."),
         (400, "MATCH_FULL", "Esta partida não tem mais vagas."),
     ),
 )
@@ -192,3 +194,27 @@ def approve_participant_route(
     session: Session = Depends(get_session),
 ) -> MatchRead:
     return approve_participant(session, match_id, user_id, current_user, background_tasks)
+
+
+@router.post(
+    "/{match_id}/participants/{user_id}/reject",
+    response_model=MatchRead,
+    summary="Recusar solicitação de participação",
+    description="Recusa a solicitação pendente de um usuário. Apenas o organizador da partida "
+    "pode recusar. O solicitante é avisado por push e não pode pedir para entrar de novo na "
+    "mesma partida.",
+    responses=error_responses(
+        *AUTH_ERRORS,
+        (404, "MATCH_NOT_FOUND", "Partida não encontrada."),
+        (403, "NOT_MATCH_ORGANIZER", "Apenas o organizador pode recusar participantes."),
+        (404, "PENDING_PARTICIPANT_NOT_FOUND", "Não há solicitação pendente para este usuário."),
+    ),
+)
+def reject_participant_route(
+    match_id: str,
+    user_id: str,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> MatchRead:
+    return reject_participant(session, match_id, user_id, current_user, background_tasks)

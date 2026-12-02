@@ -28,6 +28,8 @@ class ParticipationStatus(StrEnum):
     CONFIRMED = "confirmed"
     PENDING = "pending"
     CANCELLED = "cancelled"
+    # Solicitação recusada pelo organizador: o usuário não pode pedir de novo na mesma partida.
+    REJECTED = "rejected"
 
 
 class MessageType(StrEnum):

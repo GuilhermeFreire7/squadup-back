@@ -1,12 +1,13 @@
 from fastapi import HTTPException, status
 from sqlmodel import Session, select
 
-from app.models.enums import ReportStatus
+from app.models.enums import ReportStatus, UserRole
 from app.models.match import Match
 from app.models.report import Report
 from app.models.user import User
 from app.schemas.match import MatchRef
 from app.schemas.report import ReportAction, ReportCreate, ReportRead, ReportUpdate
+from app.services.auth_service import revoke_all_refresh_tokens
 from app.services.user_service import build_public_profile
 
 _ACTION_TO_STATUS = {
@@ -99,8 +100,33 @@ def update_report_status(session: Session, report_id: str, payload: ReportUpdate
             },
         )
 
+    if payload.action == ReportAction.BAN:
+        _ban_user(session, report.reported_user_id)
+
     report.status = _ACTION_TO_STATUS[payload.action]
     session.add(report)
     session.commit()
     session.refresh(report)
     return build_report_read(session, report)
+
+
+def _ban_user(session: Session, user_id: str) -> None:
+    """Bane a conta: marca o usuário e encerra todas as sessões e notificações dele.
+
+    O bloqueio efetivo está em `get_current_user`, no login e na renovação de sessão, que recusam
+    conta banida. Revogar os refresh tokens evita que a sessão seja renovada; o token de acesso
+    ainda válido passa a ser recusado na próxima requisição.
+    """
+    user = _get_user_or_404(session, user_id)
+    if user.role == UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "CANNOT_BAN_ADMIN",
+                "message": "Administradores não podem ser banidos pela moderação.",
+            },
+        )
+    user.is_banned = True
+    session.add(user)
+    session.commit()
+    revoke_all_refresh_tokens(session, user.id)

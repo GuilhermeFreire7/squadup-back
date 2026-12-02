@@ -53,11 +53,14 @@ def read_reports(
     response_model=ReportRead,
     summary="Resolver denúncia (moderação)",
     description="Aplica uma ação de moderação (arquivar, advertir ou banir) a uma denúncia "
-    "pendente. Requer papel de administrador.",
+    "pendente. Requer papel de administrador. Banir suspende a conta denunciada: ela deixa de "
+    "conseguir entrar, renovar a sessão ou usar qualquer rota autenticada, e todas as suas "
+    "sessões e notificações são encerradas. Administradores não podem ser banidos.",
     responses=error_responses(
         *ADMIN_ERRORS,
         (404, "REPORT_NOT_FOUND", "Denúncia não encontrada."),
         (400, "REPORT_ALREADY_RESOLVED", "Esta denúncia já foi resolvida."),
+        (400, "CANNOT_BAN_ADMIN", "Administradores não podem ser banidos pela moderação."),
     ),
 )
 def resolve_report(
