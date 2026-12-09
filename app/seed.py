@@ -1,9 +1,14 @@
 """Seed the local database with data mirroring ../squadup-app/src/mocks/*.ts.
 
+Tudo aqui precisa ser um estado que o próprio app produziria em uso real: nada de partida
+cancelada (o app não cancela), de solicitação pendente em partida sem aprovação, de mensagem de
+sistema que a API não envia ou de texto com data relativa ("amanhã"), que fica errado quando as
+datas da demo são deslocadas. `app/tests/test_seed.py` confere essas regras.
+
 Run with: python -m app.seed
 """
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import cast
 
 from sqlmodel import Session
@@ -20,9 +25,19 @@ from app.models.enums import (
     ReportStatus,
     Sport,
 )
+from app.services.match_service import MATCH_CREATED_SYSTEM_MESSAGE
 
 # Dev/seed-only placeholder credential — never used outside local fixtures.
 SEED_PASSWORD = "changeme123"  # nosec B105
+
+# As conversas acontecem antes da partida: a criação e o chat ficam alguns dias antes da data.
+CHAT_DAYS_BEFORE_MATCH = 3
+MATCH_CREATED_AT_TIME = {"match-1": time(9, 0), "match-3": time(17, 0)}
+DEFAULT_MATCH_CREATED_AT_TIME = time(12, 0)
+
+
+def _chat_day(match_date: date) -> date:
+    return match_date - timedelta(days=CHAT_DAYS_BEFORE_MATCH)
 
 
 def _user(
@@ -51,18 +66,6 @@ def _user(
 
 
 def seed(session: Session) -> None:
-    system_user = User(
-        id="system",
-        name="Sistema",
-        email="system@squadup.dev",
-        hashed_password=hash_password(SEED_PASSWORD),
-        age=0,
-        location="—",
-        favorite_sports=[],
-        level=ExperienceLevel.BEGINNER,
-        is_verified=True,
-    )
-
     guilherme = _user(
         "user-1",
         "Guilherme Freire",
@@ -124,7 +127,7 @@ def seed(session: Session) -> None:
         True,
     )
 
-    users = [system_user, guilherme, ana, rafael, juliana, thiago, beatriz]
+    users = [guilherme, ana, rafael, juliana, thiago, beatriz]
     session.add_all(users)
     session.flush()
 
@@ -163,7 +166,7 @@ def seed(session: Session) -> None:
             "organizer_id": ana.id,
             "status": MatchStatus.OPEN,
             "allow_beginners": True,
-            "requires_approval": False,
+            "requires_approval": True,
             "participants": [
                 (ana.id, ParticipationStatus.CONFIRMED),
                 (juliana.id, ParticipationStatus.CONFIRMED),
@@ -317,25 +320,6 @@ def seed(session: Session) -> None:
             ],
         },
         {
-            "id": "match-10",
-            "sport": Sport.FOOTBALL,
-            "title": "Pelada cancelada — campo interditado",
-            "location": "Arena da Zona Norte — Rio de Janeiro",
-            "date": date(2026, 5, 22),
-            "time": time(8, 0),
-            "max_participants": 14,
-            "level": ExperienceLevel.INTERMEDIATE,
-            "description": "Campo em manutenção. Partida remarcada para próximo mês.",
-            "organizer_id": rafael.id,
-            "status": MatchStatus.CANCELLED,
-            "allow_beginners": False,
-            "requires_approval": False,
-            "participants": [
-                (rafael.id, ParticipationStatus.CANCELLED),
-                (guilherme.id, ParticipationStatus.CANCELLED),
-            ],
-        },
-        {
             "id": "match-11",
             "sport": Sport.TENNIS,
             "title": "Tênis casual — duplas mistas",
@@ -397,6 +381,7 @@ def seed(session: Session) -> None:
         },
     ]
 
+    match_dates: dict[str, date] = {}
     for match_data in matches_data:
         participants_spec = cast(
             "list[tuple[str, ParticipationStatus]]", match_data.pop("participants")
@@ -404,27 +389,32 @@ def seed(session: Session) -> None:
         match = Match.model_validate(match_data)
         session.add(match)
         session.flush()
+        match_dates[match.id] = match.date
         for user_id, status in participants_spec:
             session.add(Participant(match_id=match.id, user_id=user_id, status=status))
+        # Como em `create_match`: toda partida nasce com esta mensagem, enviada pelo organizador.
+        created_at_time = MATCH_CREATED_AT_TIME.get(match.id, DEFAULT_MATCH_CREATED_AT_TIME)
+        session.add(
+            Message(
+                id=match.id.replace("match-", "msg-") + "-1",
+                match_id=match.id,
+                sender_id=match.organizer_id,
+                text=MATCH_CREATED_SYSTEM_MESSAGE,
+                type=MessageType.SYSTEM,
+                created_at=datetime.combine(_chat_day(match.date), created_at_time),
+            )
+        )
 
     session.flush()
 
     messages_data = [
-        {
-            "id": "msg-1-1",
-            "match_id": "match-1",
-            "sender_id": system_user.id,
-            "hhmm": "09:00",
-            "type": MessageType.SYSTEM,
-            "text": "Partida criada por Guilherme Freire. Bem-vindos! 🎉",
-        },
         {
             "id": "msg-1-2",
             "match_id": "match-1",
             "sender_id": guilherme.id,
             "hhmm": "09:10",
             "type": MessageType.MESSAGE,
-            "text": "Galera, confirmem presença até amanhã!",
+            "text": "Galera, quem for confirma presença pelo app pra gente fechar os times!",
         },
         {
             "id": "msg-1-3",
@@ -461,18 +451,12 @@ def seed(session: Session) -> None:
         {
             "id": "msg-1-7",
             "match_id": "match-1",
-            "sender_id": system_user.id,
+            "sender_id": guilherme.id,
             "hhmm": "09:45",
-            "type": MessageType.SYSTEM,
-            "text": "Partida amanhã às 09:00! Não esqueça de confirmar presença. ⚽",
-        },
-        {
-            "id": "msg-3-1",
-            "match_id": "match-3",
-            "sender_id": system_user.id,
-            "hhmm": "17:00",
-            "type": MessageType.SYSTEM,
-            "text": "Partida criada por Beatriz Rocha. Bem-vindos! 🏀",
+            "type": MessageType.MESSAGE,
+            "text": (
+                "Lembrando: domingo às 9h. Quem puder chega 10 min antes pra dividir os times! ⚽"
+            ),
         },
         {
             "id": "msg-3-2",
@@ -525,16 +509,17 @@ def seed(session: Session) -> None:
         {
             "id": "msg-3-8",
             "match_id": "match-3",
-            "sender_id": system_user.id,
+            "sender_id": beatriz.id,
             "hhmm": "18:00",
-            "type": MessageType.SYSTEM,
-            "text": "Todas as vagas foram preenchidas! ✅",
+            "type": MessageType.MESSAGE,
+            "text": "Fechou! Vagas completas, nos vemos na quadra. ✅",
         },
     ]
     for msg in messages_data:
         hhmm = str(msg.pop("hhmm"))
         hour, minute = (int(part) for part in hhmm.split(":"))
-        created_at = datetime.combine(date(2026, 5, 25), time(hour, minute))
+        chat_day = _chat_day(match_dates[str(msg["match_id"])])
+        created_at = datetime.combine(chat_day, time(hour, minute))
         session.add(Message.model_validate({**msg, "created_at": created_at}))
 
     ratings_data = [
@@ -639,11 +624,11 @@ def seed(session: Session) -> None:
         {
             "id": "report-1",
             "reported_user_id": rafael.id,
-            "reporter_user_id": guilherme.id,
-            "match_id": "match-1",
+            "reporter_user_id": thiago.id,
+            "match_id": "match-13",
             "reason": ReportReason.BAD_BEHAVIOR,
             "description": "Ficou discutindo com outros jogadores durante a pelada.",
-            "created_at": datetime(2026, 5, 26, 14, 0, 0),
+            "created_at": datetime(2026, 5, 10, 15, 0, 0),
             "status": ReportStatus.PENDING,
         },
         {
@@ -651,9 +636,11 @@ def seed(session: Session) -> None:
             "reported_user_id": juliana.id,
             "reporter_user_id": ana.id,
             "match_id": "match-2",
-            "reason": ReportReason.NO_SHOW,
-            "description": "Confirmou presença e não apareceu, sem avisar ninguém.",
-            "created_at": datetime(2026, 5, 25, 9, 30, 0),
+            "reason": ReportReason.OTHER,
+            "description": (
+                "Entra e sai da partida várias vezes, segurando a vaga de quem quer jogar."
+            ),
+            "created_at": datetime(2026, 5, 23, 9, 30, 0),
             "status": ReportStatus.PENDING,
         },
         {
@@ -691,7 +678,7 @@ def main() -> None:
             print("Seed skipped: database already has data.")
             return
         seed(session)
-        print("Seed completed: 7 users (incl. system), 13 matches, messages, ratings, reports.")
+        print("Seed completed: 6 users, 12 matches, messages, ratings, reports.")
 
 
 if __name__ == "__main__":
