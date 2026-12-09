@@ -641,7 +641,7 @@ def seed(session: Session) -> None:
                 "Entra e sai da partida várias vezes, segurando a vaga de quem quer jogar."
             ),
             "created_at": datetime(2026, 5, 23, 9, 30, 0),
-            "status": ReportStatus.PENDING,
+            "status": ReportStatus.WARNED,
         },
         {
             "id": "report-3",
@@ -662,6 +662,48 @@ def seed(session: Session) -> None:
             "description": "Empurrou outro participante após uma jogada mais dura.",
             "created_at": datetime(2026, 5, 10, 11, 30, 0),
             "status": ReportStatus.ARCHIVED,
+        },
+        # Pendentes, para demonstrar a moderação. Juliana (report-2) e Thiago (report-3) já
+        # foram advertidos, daí as reincidências. O app não tem mensagem privada: o que foi
+        # conversado fora dele aparece como "pelo WhatsApp".
+        {
+            "id": "report-5",
+            "reported_user_id": juliana.id,
+            "reporter_user_id": beatriz.id,
+            "match_id": "match-6",
+            "reason": ReportReason.OTHER,
+            "description": (
+                "Mesmo depois da advertência, voltou a sair e entrar na partida várias vezes. "
+                "Agora pede, pelo WhatsApp, que a gente segure vagas para amigos dela."
+            ),
+            "created_at": datetime(2026, 6, 5, 20, 15, 0),
+            "status": ReportStatus.PENDING,
+        },
+        {
+            "id": "report-6",
+            "reported_user_id": thiago.id,
+            "reporter_user_id": ana.id,
+            "match_id": "match-9",
+            "reason": ReportReason.SPAM,
+            "description": (
+                "Depois da advertência por propaganda no chat, passou a mandar ofertas de uma "
+                "loja de chuteiras para os participantes pelo WhatsApp."
+            ),
+            "created_at": datetime(2026, 5, 28, 14, 40, 0),
+            "status": ReportStatus.PENDING,
+        },
+        {
+            "id": "report-7",
+            "reported_user_id": rafael.id,
+            "reporter_user_id": juliana.id,
+            "match_id": "match-9",
+            "reason": ReportReason.FAKE_INFO,
+            "description": (
+                "O perfil diz que ele é de nível avançado, mas acho que exagerou para entrar "
+                "nas partidas mais disputadas."
+            ),
+            "created_at": datetime(2026, 5, 27, 21, 0, 0),
+            "status": ReportStatus.PENDING,
         },
     ]
     for report in reports_data:

@@ -11,7 +11,7 @@ from datetime import datetime
 from sqlmodel import Session, select
 
 from app.models import Match, Message, Participant, Rating, Report, User
-from app.models.enums import MatchStatus, MessageType, ParticipationStatus
+from app.models.enums import MatchStatus, MessageType, ParticipationStatus, ReportStatus
 from app.seed import seed
 from app.services.match_service import MATCH_CREATED_SYSTEM_MESSAGE
 
@@ -44,7 +44,7 @@ def test_seed_populates_expected_row_counts(session: Session) -> None:
     assert len(session.exec(select(Participant)).all()) == 41
     assert len(session.exec(select(Message)).all()) == 25
     assert len(session.exec(select(Rating)).all()) == 7
-    assert len(session.exec(select(Report)).all()) == 4
+    assert len(session.exec(select(Report)).all()) == 7
 
 
 def test_seed_match_3_is_full_when_confirmed_equals_max(session: Session) -> None:
@@ -141,6 +141,15 @@ def test_seed_ratings_follow_the_api_rules(session: Session) -> None:
         assert {rating.rater_user_id, rating.rated_user_id} <= _confirmed_ids(session, match.id)
         assert rating.rater_user_id != rating.rated_user_id, rating.id
         assert rating.created_at > _match_start(match), rating.id
+
+
+def test_seed_has_pending_and_resolved_reports(session: Session) -> None:
+    """O painel de moderação tem as abas "Pendentes" e "Resolvidas": a demo precisa das duas."""
+    seed(session)
+
+    statuses = [r.status for r in session.exec(select(Report)).all()]
+    assert statuses.count(ReportStatus.PENDING) >= 3
+    assert any(s != ReportStatus.PENDING for s in statuses)
 
 
 def test_seed_reports_about_a_match_involve_its_participants(session: Session) -> None:
