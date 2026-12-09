@@ -4,6 +4,18 @@
 
 ## Em andamento
 
+_**Seed só com estados de uso real (2026-12-09) — PR aberto; falta rodar o SQL em produção:**
+branch `fix/dados-demo-uso-real`. No teste no aparelho, o chat da `match-1` (20/12) dizia
+"Partida amanhã". Regra do autor: mesmo na demo, só existe o que o app produziria. O seed perdeu o
+usuário "Sistema" (`create_match` grava a mensagem de criação com o organizador como remetente),
+as mensagens de sistema que a API não envia, o texto com data relativa e a `match-10` cancelada
+(não há rota de cancelamento); toda partida tem "Partida criada. Bem-vindos!", o chat fica entre a
+criação e o jogo, a `match-2` exige aprovação (tem pedido pendente) e as denúncias não citam
+partidas futuras. `test_seed.py` confere essas regras (9 dos 12 testes falham no seed antigo).
+**Produção:** rodar `scripts/producao/2026-12-09-dados-demo-uso-real.sql` no SQL Editor do Neon
+(transação única, idempotente, validado num PostgreSQL 15 local com o seed antigo). Fora dele, por
+não serem do seed: as partidas canceladas criadas em teste no aparelho._
+
 _**"Minhas partidas" (2026-11-14) — PR aberto:** branch `feat/minhas-partidas`. No teste com dois
 aparelhos, o organizador precisou caçar a própria partida na lista geral. Novo
 `GET /users/me/matches` (autenticado): partidas que o usuário organiza ou das quais participa
