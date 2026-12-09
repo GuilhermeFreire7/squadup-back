@@ -16,8 +16,11 @@ partidas futuras. `test_seed.py` confere essas regras (9 dos 12 testes falham no
 aplicado no Neon com `NEON_CONNECTION_STRING` do `.env` do front (sem exibir), depois de um ensaio
 com `ROLLBACK` e de conferir que a mensagem de criação fica primeiro nos chats de `match-1`/`match-3`.
 Resultado igual ao ensaio; conferido por `GET /matches` (`match-10` fora, `match-2` com
-aprovação). Fora do SQL, por não serem do seed: as 3 partidas de teste com status `cancelled`
-(o app não cancela; o status foi posto fora do app), aguardando decisão do autor._
+aprovação). As 3 partidas de teste com status `cancelled` (o app não cancela; o status foi posto
+fora do app) foram apagadas a pedido do autor, com
+`scripts/producao/2026-12-09-remove-partidas-canceladas-de-teste.sql` (ensaio com `ROLLBACK`
+antes; 3 partidas, 4 participações, 7 mensagens; nenhuma avaliação ou denúncia). `GET /matches`:
+14 partidas, nenhuma cancelada._
 
 _**"Minhas partidas" (2026-11-14) — PR aberto:** branch `feat/minhas-partidas`. No teste com dois
 aparelhos, o organizador precisou caçar a própria partida na lista geral. Novo
