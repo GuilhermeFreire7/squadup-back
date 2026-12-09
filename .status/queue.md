@@ -4,7 +4,16 @@
 
 ## Em andamento
 
-_**Seed só com estados de uso real (2026-12-09) — PR aberto; SQL já aplicado em produção:**
+_**Denúncias pendentes para a demo (2026-12-09) — aplicado em produção; PR aberto:** branch
+`feat/denuncias-pendentes-demo`. Todas as denúncias de produção tinham sido resolvidas nos testes
+do autor, então o painel de moderação não teria o que mostrar na defesa.
+`scripts/producao/2026-12-09-denuncias-pendentes-demo.sql` inseriu `report-5` (Juliana, reincidência
+após advertência), `report-6` (Thiago, spam reincidente) e `report-7` (Rafael, nível do perfil:
+caso para arquivar), depois de um ensaio com `ROLLBACK`. Produção: 3 pendentes, 2 arquivadas, 2
+advertidas. Seed alinhado (`report-2` advertida, para a reincidência fazer sentido) e teste novo
+garante denúncias pendentes e resolvidas. Ao banir alguém na demo, a conta fica banida em produção._
+
+_**Seed só com estados de uso real (2026-12-09) — mergeado (#84, #85); SQL aplicado em produção:**
 branch `fix/dados-demo-uso-real`. No teste no aparelho, o chat da `match-1` (20/12) dizia
 "Partida amanhã". Regra do autor: mesmo na demo, só existe o que o app produziria. O seed perdeu o
 usuário "Sistema" (`create_match` grava a mensagem de criação com o organizador como remetente),
